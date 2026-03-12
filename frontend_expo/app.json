@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "CICLOPAGO",
+    "slug": "ciclopago",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ciclopago.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "package": "com.ciclopago.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permitir a CICLOPAGO acceder a tu cámara para escanear códigos QR de configuración."
+        }
+      ],
+      [
+        "expo-barcode-scanner",
+        {
+          "cameraPermission": "Permitir a CICLOPAGO acceder a tu cámara para escanear códigos QR de configuración."
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "keychainAccessible": "WHEN_UNLOCKED_THIS_DEVICE_ONLY"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ciclopago-dev-project"
+      }
+    },
+    "scheme": "ciclopago",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ]
+  }
+}

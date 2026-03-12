@@ -1,0 +1,740 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ========================================
+// ENUMS - Estados y tipos del sistema
+// ========================================
+
+enum UserStatus {
+  ACTIVE        // Usuario activo y verificado
+  INACTIVE      // Usuario inactivo temporalmente
+  SUSPENDED     // Usuario suspendido por seguridad
+  DELETED       // Usuario eliminado (soft delete)
+}
+
+enum ConnectionStatus {
+  PENDING       // Esperando autorización del banco
+  CONNECTED     // Conexión activa y funcional
+  DISCONNECTED  // Conexión perdida o revocada
+  ERROR         // Error en la conexión
+}
+
+enum AuthorizationStatus {
+  PENDING       // Autorización pendiente de aprobación
+  GRANTED       // Autorización concedida
+  REVOKED       // Autorización revocada
+  EXPIRED       // Autorización expirada
+}
+
+enum BeneficiaryType {
+  INDIVIDUAL    // Persona natural
+  BUSINESS      // Empresa o negocio
+}
+
+enum PaymentMethod {
+  MOBILE_PAYMENT  // Pago móvil
+  BANK_TRANSFER   // Transferencia bancaria
+}
+
+enum ApprovalMode {
+  AUTOMATIC     // Pagos se ejecutan automáticamente
+  OPTIMIZED     // Pagos requieren aprobación previa
+}
+
+enum FrequencyType {
+  DAILY         // Diario
+  WEEKLY        // Semanal
+  MONTHLY       // Mensual
+  QUARTERLY     // Trimestral
+  YEARLY        // Anual
+  CUSTOM        // Frecuencia personalizada
+}
+
+enum RecurringPaymentStatus {
+  ACTIVE        // Activo y generando eventos
+  PAUSED        // Pausado temporalmente
+  CANCELLED     // Cancelado permanentemente
+  COMPLETED     // Completado (con fecha fin)
+  EXPIRED       // Expirado por inactividad
+}
+
+enum PaymentEventStatus {
+  SCHEDULED     // Programado para ejecución
+  PENDING_APPROVAL // Esperando aprobación de usuario
+  APPROVED      // Aprobado y listo para ejecutar
+  REJECTED      // Rechazado por usuario
+  PROCESSING    // En procesamiento
+  COMPLETED     // Completado exitosamente
+  FAILED        // Falló la ejecución
+  CANCELLED     // Cancelado manualmente
+  EXPIRED       // Expiró sin respuesta
+}
+
+enum ApprovalStatus {
+  PENDING       // Pendiente de respuesta
+  APPROVED      // Aprobado por usuario
+  REJECTED      // Rechazado por usuario
+  EXPIRED       // Expiró sin respuesta
+}
+
+enum TransactionStatus {
+  PENDING       // Pendiente de procesamiento
+  PROCESSING    // En procesamiento bancario
+  COMPLETED     // Completado exitosamente
+  FAILED        // Falló la transacción
+  REVERSED      // Revertida por banco
+  CANCELLED     // Cancelada
+}
+
+enum AttemptStatus {
+  PENDING       // Intento pendiente
+  PROCESSING    // En procesamiento
+  SUCCESS       // Intento exitoso
+  FAILED        // Intento fallido
+  TIMEOUT       // Timeout del intento
+}
+
+enum CommissionType {
+  BANK_FEE      // Comisión del banco
+  CICLOPAGO_FEE // Comisión de CicloPago
+}
+
+enum SettlementStatus {
+  GENERATED     // Liquidación generada
+  SENT          // Enviada al banco
+  CONFIRMED     // Confirmada por banco
+  UNDER_REVIEW  // Bajo revisión
+  PAID          // Pagada
+  REJECTED      // Rechazada
+}
+
+enum ReconciliationStatus {
+  PENDING       // Pendiente de conciliación
+  MATCHED       // Conciliado correctamente
+  MISMATCH      // Diferencias encontradas
+  FAILED        // Falló la conciliación
+}
+
+enum NotificationType {
+  PAYMENT_APPROVAL_REQUIRED // Pago requiere aprobación
+  PAYMENT_APPROVED          // Pago aprobado
+  PAYMENT_REJECTED          // Pago rechazado
+  PAYMENT_COMPLETED         // Pago completado
+  PAYMENT_FAILED            // Pago fallido
+  ACCOUNT_CONNECTED         // Cuenta conectada
+  ACCOUNT_DISCONNECTED      // Cuenta desconectada
+  BALANCE_UPDATED           // Saldo actualizado
+  SYSTEM_MAINTENANCE        // Mantenimiento del sistema
+}
+
+enum NotificationChannel {
+  PUSH          // Notificación push
+  EMAIL         // Correo electrónico
+  SMS           // Mensaje de texto
+  IN_APP        // Notificación dentro de la app
+}
+
+enum NotificationStatus {
+  PENDING       // Pendiente de envío
+  SENT          // Enviada exitosamente
+  DELIVERED     // Entregada al dispositivo
+  READ          // Leída por usuario
+  FAILED        // Falló el envío
+}
+
+enum BalanceSource {
+  REAL          // Saldo real del banco
+  ESTIMATED     // Saldo estimado por sistema
+  CACHE         // Saldo en caché
+}
+
+// ========================================
+// MODELOS DE USUARIO Y AUTENTICACIÓN
+// ========================================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  phone     String?  @unique
+  firstName String
+  lastName  String
+  password  String   // Hash del password
+  status    UserStatus @default(ACTIVE)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  sessions              UserSession[]
+  securitySettings      UserSecuritySettings?
+  bankAccounts          BankAccount[]
+  beneficiaries         Beneficiary[]
+  recurringPayments     RecurringPayment[]
+  notifications         Notification[]
+  auditLogs             AuditLog[]
+  dashboardSnapshots    DashboardSnapshot[]
+  
+  @@map("users")
+}
+
+model UserSession {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshToken String   @unique
+  deviceInfo   String?  // Información del dispositivo
+  ipAddress    String?  // IP de la sesión
+  userAgent    String?  // User agent del navegador/app
+  isActive     Boolean  @default(true)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  lastUsedAt DateTime @default(now())
+  
+  // Relaciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_sessions")
+}
+
+model UserSecuritySettings {
+  id                String  @id @default(uuid())
+  userId            String  @unique
+  biometricEnabled  Boolean @default(false)
+  twoFactorEnabled  Boolean @default(false)
+  pinCode           String? // PIN cifrado
+  maxTransactionAmount Decimal @default(1000000) // Máximo por transacción
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_security_settings")
+}
+
+// ========================================
+// MODELOS BANCARIOS
+// ========================================
+
+model Bank {
+  id          String @id @default(uuid())
+  name        String // Nombre del banco
+  code        String @unique // Código bancario
+  logoUrl     String? // URL del logo
+  isActive    Boolean @default(true) // Banco disponible para vincular
+  
+  // Configuración de integración
+  apiBaseUrl  String? // URL base de API del banco
+  webhookUrl  String? // URL para webhooks del banco
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  bankAccounts      BankAccount[]
+  commissionSchemes CommissionScheme[]
+  weeklySettlements WeeklySettlement[]
+  
+  @@map("banks")
+}
+
+model BankAccount {
+  id                String            @id @default(uuid())
+  userId            String
+  bankId            String
+  accountNumber     String            // Número de cuenta enmascarado
+  accountType       String            // Tipo de cuenta (ahorro, corriente, etc.)
+  accountHolderName String            // Nombre del titular
+  nickname          String?           // Alias personalizado
+  status            ConnectionStatus  @default(PENDING)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastSyncAt DateTime? // Última sincronización
+  
+  // Relaciones
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bank               Bank                    @relation(fields: [bankId], references: [id])
+  authorizations     BankAccountAuthorization[]
+  tokens             BankAccountToken[]
+  balances           BankAccountBalance[]
+  recurringPayments  RecurringPayment[]
+  transactions       Transaction[]
+  
+  @@unique([userId, bankId, accountNumber])
+  @@map("bank_accounts")
+}
+
+model BankAccountAuthorization {
+  id                  String                @id @default(uuid())
+  bankAccountId       String
+  authorizationType   String                // Tipo de autorización (consulta, pago, etc.)
+  status              AuthorizationStatus   @default(PENDING)
+  grantedAt           DateTime?             // Fecha de concesión
+  expiresAt           DateTime?             // Fecha de expiración
+  permissions         String[]              // Lista de permisos concedidos
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  
+  @@map("bank_account_authorizations")
+}
+
+model BankAccountToken {
+  id            String   @id @default(uuid())
+  bankAccountId String
+  tokenType     String   // Tipo de token (access, refresh, etc.)
+  tokenValue    String   // Token cifrado
+  expiresAt     DateTime // Fecha de expiración
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  
+  // Relaciones
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  
+  @@map("bank_account_tokens")
+}
+
+model BankAccountBalance {
+  id            String        @id @default(uuid())
+  bankAccountId String
+  balance       Decimal       // Saldo actual
+  availableBalance Decimal?   // Saldo disponible
+  currency      String        @default("VES") // Código de moneda
+  source        BalanceSource @default(REAL)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  
+  @@map("bank_account_balances")
+}
+
+// ========================================
+// MODELOS DE BENEFICIARIOS
+// ========================================
+
+model Beneficiary {
+  id               String           @id @default(uuid())
+  userId           String
+  name             String           // Nombre del beneficiario
+  type             BeneficiaryType  @default(INDIVIDUAL)
+  phone            String?          // Teléfono para pago móvil
+  email            String?          // Email para notificaciones
+  bankName         String?          // Nombre del banco
+  accountNumber    String?          // Número de cuenta
+  accountType      String?          // Tipo de cuenta
+  identification   String?          // Documento de identidad
+  notes            String?          // Notas adicionales
+  isActive         Boolean          @default(true)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recurringPayments RecurringPayment[]
+  
+  @@map("beneficiaries")
+}
+
+// ========================================
+// MODELOS DE PAGOS RECURRENTES
+// ========================================
+
+model RecurringPayment {
+  id                   String                @id @default(uuid())
+  userId               String
+  beneficiaryId        String
+  bankAccountId        String
+  name                 String                // Nombre descriptivo del pago
+  description          String?               // Descripción detallada
+  paymentMethod        PaymentMethod
+  amount               Decimal               // Monto fijo del pago
+  frequency            FrequencyType
+  frequencyConfig      Json?                 // Configuración personalizada de frecuencia
+  approvalMode         ApprovalMode          @default(AUTOMATIC)
+  status               RecurringPaymentStatus @default(ACTIVE)
+  
+  // Configuración de programación
+  startDate            DateTime              // Fecha de inicio
+  endDate              DateTime?             // Fecha de fin (opcional)
+  executionTime        String                // Hora de ejecución (HH:MM)
+  
+  // Configuración de reintentos
+  maxRetries           Int                   @default(3)
+  retryDelayMinutes    Int                   @default(30)
+  
+  // Configuración de aprobación optimizada
+  approvalTimeoutMinutes Int                 @default(60) // Tiempo para aprobar pago optimizado
+  noResponseRule       String                @default("REJECT") // Regla por no respuesta
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastExecutedAt DateTime? // Última ejecución exitosa
+  
+  // Relaciones
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  beneficiary        Beneficiary        @relation(fields: [beneficiaryId], references: [id])
+  bankAccount        BankAccount        @relation(fields: [bankAccountId], references: [id])
+  scheduleRules      RecurringPaymentScheduleRule[]
+  paymentEvents      PaymentEvent[]
+  
+  @@map("recurring_payments")
+}
+
+model RecurringPaymentScheduleRule {
+  id                   String            @id @default(uuid())
+  recurringPaymentId   String
+  scheduledDate        DateTime          // Fecha programada para este evento
+  executionDate        DateTime?         // Fecha real de ejecución
+  status               String            // Status del evento
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  recurringPayment RecurringPayment @relation(fields: [recurringPaymentId], references: [id], onDelete: Cascade)
+  
+  @@map("recurring_payment_schedule_rules")
+}
+
+// ========================================
+// MODELOS DE EVENTOS Y APROBACIONES DE PAGO
+// ========================================
+
+model PaymentEvent {
+  id                   String              @id @default(uuid())
+  recurringPaymentId   String
+  scheduledDate        DateTime            // Fecha programada
+  executionDate        DateTime?           // Fecha de ejecución
+  amount               Decimal             // Monto de este evento
+  status               PaymentEventStatus  @default(SCHEDULED)
+  
+  // Información de procesamiento
+  processedAt          DateTime?           // Fecha de procesamiento
+  completedAt          DateTime?           // Fecha de completado
+  failureReason        String?             // Razón de falla
+  bankReference        String?             // Referencia bancaria
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  recurringPayment RecurringPayment @relation(fields: [recurringPaymentId], references: [id], onDelete: Cascade)
+  approval         PaymentEventApproval?
+  transactionAttempts TransactionAttempt[]
+  transactions     Transaction[]
+  
+  @@map("payment_events")
+}
+
+model PaymentEventApproval {
+  id                   String          @id @default(uuid())
+  paymentEventId       String          @unique
+  status               ApprovalStatus @default(PENDING)
+  requestedAt          DateTime        @default(now())
+  respondedAt          DateTime?       // Fecha de respuesta del usuario
+  responseDeadline     DateTime        // Fecha límite para responder
+  rejectionReason      String?         // Razón de rechazo
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  paymentEvent PaymentEvent @relation(fields: [paymentEventId], references: [id], onDelete: Cascade)
+  
+  @@map("payment_event_approvals")
+}
+
+// ========================================
+// MODELOS DE TRANSACCIONES
+// ========================================
+
+model Transaction {
+  id                   String            @id @default(uuid())
+  paymentEventId       String
+  bankAccountId        String
+  amount               Decimal           // Monto de la transacción
+  currency             String            @default("VES")
+  status               TransactionStatus @default(PENDING)
+  
+  // Información bancaria
+  bankReference        String?           // Referencia única del banco
+  bankResponseCode     String?           // Código de respuesta del banco
+  bankResponseMessage  String?           // Mensaje de respuesta del banco
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  processedAt DateTime? // Fecha de procesamiento bancario
+  completedAt DateTime? // Fecha de completado
+  
+  // Relaciones
+  paymentEvent      PaymentEvent         @relation(fields: [paymentEventId], references: [id])
+  bankAccount       BankAccount          @relation(fields: [bankAccountId], references: [id])
+  attempts          TransactionAttempt[]
+  commissions       TransactionCommission[]
+  
+  @@map("transactions")
+}
+
+model TransactionAttempt {
+  id                   String          @id @default(uuid())
+  transactionId        String
+  attemptNumber        Int             // Número de intento
+  status               AttemptStatus   @default(PENDING)
+  
+  // Información del intento
+  requestPayload       Json?           // Payload enviado al banco
+  responsePayload      Json?           // Respuesta del banco
+  processingTimeMs     Int?            // Tiempo de procesamiento en milisegundos
+  failureReason        String?         // Razón de falla específica
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  startedAt DateTime @default(now())
+  completedAt DateTime? // Fecha de completado del intento
+  
+  // Relaciones
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  
+  @@map("transaction_attempts")
+}
+
+// ========================================
+// MODELOS DE COMISIONES Y LIQUIDACIONES
+// ========================================
+
+model CommissionScheme {
+  id                   String         @id @default(uuid())
+  bankId               String
+  paymentMethod        PaymentMethod
+  bankFeePercent       Decimal        // Porcentaje de comisión del banco
+  bankFeeFixed         Decimal        @default(0) // Comisión fija del banco
+  ciclopagoFeePercent  Decimal        // Porcentaje de comisión de CicloPago
+  ciclopagoFeeFixed    Decimal        @default(0) // Comisión fija de CicloPago
+  minAmount            Decimal?       // Monto mínimo para aplicar comisión
+  maxAmount            Decimal?       // Monto máximo para aplicar comisión
+  isActive             Boolean        @default(true)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  bank        Bank                 @relation(fields: [bankId], references: [id])
+  commissions TransactionCommission[]
+  
+  @@unique([bankId, paymentMethod])
+  @@map("commission_schemes")
+}
+
+model TransactionCommission {
+  id                   String          @id @default(uuid())
+  transactionId        String
+  commissionSchemeId   String
+  commissionType       CommissionType
+  baseAmount           Decimal         // Monto base para cálculo
+  percentAmount        Decimal         @default(0) // Monto calculado por porcentaje
+  fixedAmount          Decimal         @default(0) // Monto fijo
+  totalAmount          Decimal         // Monto total de la comisión
+  
+  // Desglose para comisiones bancarias
+  bankFeeAmount        Decimal?        // Comisión total del banco
+  ciclopagoFeeAmount   Decimal?        // Comisión de CicloPago
+  bankNetFeeAmount     Decimal?        // Monto neto que recibe el banco
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relaciones
+  transaction       Transaction       @relation(fields: [transactionId], references: [id])
+  commissionScheme  CommissionScheme  @relation(fields: [commissionSchemeId], references: [id])
+  
+  @@map("transaction_commissions")
+}
+
+model WeeklySettlement {
+  id                   String              @id @default(uuid())
+  bankId               String
+  weekStartDate        DateTime            // Inicio de la semana
+  weekEndDate          DateTime            // Fin de la semana
+  totalTransactions    Int                 @default(0)
+  totalAmount          Decimal             @default(0)
+  totalBankFees        Decimal             @default(0)
+  totalCiclopagoFees   Decimal             @default(0)
+  netBankAmount        Decimal             @default(0)
+  status               SettlementStatus    @default(GENERATED)
+  
+  // Información de procesamiento
+  processedAt          DateTime?           // Fecha de procesamiento
+  sentAt               DateTime?           // Fecha de envío al banco
+  confirmedAt          DateTime?           // Fecha de confirmación
+  paidAt               DateTime?           // Fecha de pago
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relaciones
+  bank                Bank                    @relation(fields: [bankId], references: [id])
+  details             WeeklySettlementDetail[]
+  reconciliationLogs  SettlementReconciliationLog[]
+  
+  @@unique([bankId, weekStartDate])
+  @@map("weekly_settlements")
+}
+
+model WeeklySettlementDetail {
+  id                   String            @id @default(uuid())
+  weeklySettlementId   String
+  transactionId        String
+  transactionAmount    Decimal
+  bankFeeAmount        Decimal
+  ciclopagoFeeAmount   Decimal
+  bankNetFeeAmount     Decimal
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relaciones
+  weeklySettlement WeeklySettlement @relation(fields: [weeklySettlementId], references: [id], onDelete: Cascade)
+  
+  @@map("weekly_settlement_details")
+}
+
+model SettlementReconciliationLog {
+  id                   String                @id @default(uuid())
+  weeklySettlementId   String
+  reconciliationDate   DateTime              @default(now())
+  status               ReconciliationStatus  @default(PENDING)
+  externalReference    String?               // Referencia externa del banco
+  externalAmount       Decimal?              // Monto reportado por banco
+  externalStatus       String?               // Status reportado por banco
+  differenceAmount     Decimal?              // Diferencia encontrada
+  notes                String?               // Notas de la conciliación
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relaciones
+  weeklySettlement WeeklySettlement @relation(fields: [weeklySettlementId], references: [id], onDelete: Cascade)
+  
+  @@map("settlement_reconciliation_logs")
+}
+
+// ========================================
+// MODELOS DE NOTIFICACIONES
+// ========================================
+
+model Notification {
+  id                   String              @id @default(uuid())
+  userId               String
+  type                 NotificationType
+  title                String
+  message              String
+  channel              NotificationChannel @default(PUSH)
+  status               NotificationStatus  @default(PENDING)
+  
+  // Configuración de envío
+  deviceToken          String?             // Token del dispositivo para push
+  emailAddress         String?             // Email para notificaciones email
+  phoneNumber          String?             // Teléfono para SMS
+  
+  // Datos adicionales
+  data                 Json?               // Datos adicionales en formato JSON
+  relatedEntityId      String?             // ID de entidad relacionada (pago, transacción, etc.)
+  relatedEntityType    String?             // Tipo de entidad relacionada
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  sentAt DateTime? // Fecha de envío
+  deliveredAt DateTime? // Fecha de entrega
+  readAt DateTime? // Fecha de lectura
+  
+  // Relaciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("notifications")
+}
+
+// ========================================
+// MODELOS DE AUDITORÍA Y MONITOREO
+// ========================================
+
+model AuditLog {
+  id                   String   @id @default(uuid())
+  userId               String?
+  action               String   // Acción realizada
+  entity               String   // Entidad afectada
+  entityId             String?  // ID de entidad afectada
+  oldValue             Json?    // Valor anterior
+  newValue             Json?    // Valor nuevo
+  ipAddress            String?  // IP de origen
+  userAgent            String?  // User agent
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relaciones
+  user User? @relation(fields: [userId], references: [id])
+  
+  @@map("audit_logs")
+}
+
+model DashboardSnapshot {
+  id                   String   @id @default(uuid())
+  userId               String
+  snapshotDate         DateTime @default(now())
+  
+  // Métricas financieras
+  totalBalance         Decimal  @default(0)
+  availableBalance     Decimal  @default(0)
+  committedAmount      Decimal  @default(0)
+  monthlyIncome        Decimal  @default(0)
+  monthlyExpenses      Decimal  @default(0)
+  
+  // Contadores
+  activePayments       Int      @default(0)
+  pendingApprovals     Int      @default(0)
+  completedPayments    Int      @default(0)
+  failedPayments       Int      @default(0)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relaciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("dashboard_snapshots")
+}
